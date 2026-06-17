@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Carebear Baskets · Charity Pickleball Tournament</title>
+<meta name="description" content="Live single-elimination pickleball bracket for the Carebear Baskets charity tournament." />
+
+<!-- Fonts: Baloo 2 (display) + Lato (body) -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@400;500;600;700;800&family=Lato:wght@300;400;700&display=swap" rel="stylesheet" />
+
+<!-- React (UMD) + Babel so this works as a static file with NO build step -->
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+<!-- Firebase (compat build = simple global `firebase` object, no bundler needed).
+     If you don't paste a config below, the app automatically falls back to localStorage. -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+<!-- Tiny QR-code generator (for the spectator "Share" button). Exposes window.qrcode -->
+<script src="https://unpkg.com/qrcode-generator@1.4.4/qrcode.js"></script>
+
+<!-- Confetti for the champion celebration. Exposes window.confetti -->
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+
+<style>
+  :root{
+    --clr-rose:        #d95f72;  /* primary accent */
+    --clr-rose-dark:   #bf4a5d;
+    --clr-rose-hover:  #c04060;
+    --clr-blush:       #f7c5c5;
+    --clr-blush-light: #fde8e8;
+    --clr-blush-deep:  #f0a8a8;
+    --clr-cream:       #fdf6ef;  /* page background */
+    --clr-warm-white:  #fffaf7;
+    --clr-card:        #ffffff;
+    --clr-border:      #f0d8d8;
+    --clr-text:        #3a2020;
+    --clr-text-mid:    #6b3a3a;
+    --clr-text-light:  #9e6060;
+
+    --clr-pickle:      #b6d908;  /* secondary accent: optic yellow-green, used SPARINGLY */
+    --clr-pickle-deep: #8aa406;
+
+    --shadow-card:  0 2px 16px rgba(180, 80, 80, 0.08);
+    --shadow-soft:  0 4px 24px rgba(180, 80, 80, 0.10);
+    --shadow-hover: 0 8px 40px rgba(180, 80, 80, 0.18);
+
+    --radius-sm: 12px;
+    --radius-md: 20px;
+    --radius-lg: 28px;
+    --radius-xl: 40px;
+  }
+
+  *{ box-sizing: border-box; }
+  html, body{ margin:0; padding:0; }
+  body{
+    background:
+      radial-gradient(1200px 600px at 85% -10%, var(--clr-blush-light), transparent 60%),
+      radial-gradient(1000px 500px at -10% 110%, var(--clr-blush-light), transparent 55%),
+      var(--clr-cream);
+    color: var(--clr-text);
+    font-family: 'Lato', system-ui, sans-serif;
+    font-weight: 400;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100dvh;
+  }
+  h1,h2,h3,h4{ font-family:'Baloo 2', cursive; font-weight:700; margin:0; letter-spacing:.2px; }
+  button{ font-family:inherit; cursor:pointer; }
+  a{ color: var(--clr-rose-dark); }
+
+  /* ---------- App shell ---------- */
+  .wrap{ max-width: 1280px; margin:0 auto; padding: 0 16px 64px; }
+
+  /* ---------- Header ---------- */
+  .topbar{
+    position: sticky; top:0; z-index: 40;
+    backdrop-filter: blur(10px);
+    background: rgba(255,250,247,.82);
+    border-bottom: 1px solid var(--clr-border);
+  }
+  .topbar-inner{
+    max-width:1280px; margin:0 auto; padding: 14px 16px;
+    display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+  }
+  .brand{ display:flex; align-items:center; gap:14px; min-width:0; }
+  .brand-mark{
+    width:54px; height:54px; flex:0 0 auto;
+    border-radius: var(--radius-md);
+    background: linear-gradient(145deg, var(--clr-blush-light), #fff);
+    border:1px solid var(--clr-border);
+    box-shadow: var(--shadow-card);
+    display:grid; place-items:center;
+  }
+  .brand-text{ min-width:0; }
+  .brand-text h1{ font-size: clamp(20px, 3.4vw, 28px); color: var(--clr-rose-dark); line-height:1.05; }
+  .brand-text .tag{
+    font-size:12.5px; color: var(--clr-text-light); font-weight:700;
+    text-transform: uppercase; letter-spacing:1.4px; margin-top:2px;
+  }
+  .spacer{ flex:1 1 auto; }
+
+  .live{
+    display:inline-flex; align-items:center; gap:8px;
+    font-weight:700; font-size:13px; color: var(--clr-text-mid);
+    background:#fff; border:1px solid var(--clr-border);
+    padding:8px 14px; border-radius: 999px; box-shadow: var(--shadow-card);
+  }
+  .live .dot{
+    width:9px; height:9px; border-radius:50%; background: var(--clr-pickle);
+    box-shadow: 0 0 0 0 rgba(182,217,8,.6);
+    animation: pulse 1.8s ease-out infinite;
+  }
+  @keyframes pulse{
+    0%{ box-shadow:0 0 0 0 rgba(182,217,8,.55); }
+    70%{ box-shadow:0 0 0 8px rgba(182,217,8,0); }
+    100%{ box-shadow:0 0 0 0 rgba(182,217,8,0); }
+  }
+  .live--off{ color: var(--clr-text-light); }
+  .live--off .dot{ background: #c9b8b8; animation: none; }
+
+  .btn{
+    display:inline-flex; align-items:center; justify-content:center; gap:7px;
+    border:1px solid var(--clr-border); background:#fff; color: var(--clr-text-mid);
+    padding:9px 16px; border-radius:999px; font-weight:700; font-size:13.5px;
+    box-shadow: var(--shadow-card); transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
+    min-height:44px;
+  }
+  .btn:hover{ transform: translateY(-1px); box-shadow: var(--shadow-soft); }
+  .btn:active{ transform: translateY(0); }
+  .btn-primary{ background: var(--clr-rose); border-color: var(--clr-rose); color:#fff; }
+  .btn-primary:hover{ background: var(--clr-rose-hover); }
+  .btn-ghost{ background: transparent; box-shadow:none; }
+  .btn-sm{ padding:6px 12px; min-height:36px; font-size:12.5px; }
+  .btn:focus-visible, a:focus-visible, .team-row:focus-visible{ outline:3px solid var(--clr-blush-deep); outline-offset:2px; }
+
+  /* ---------- Admin banner ---------- */
+  .admin-banner{
+    margin: 16px 0 4px;
+    background: linear-gradient(135deg, var(--clr-rose), var(--clr-rose-dark));
+    color:#fff; border-radius: var(--radius-md); padding: 14px 18px;
+    display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+    box-shadow: var(--shadow-soft);
+  }
+  .admin-banner .ab-text{ font-weight:800; font-family:'Baloo 2',cursive; font-size:16px; display:flex; align-items:center; gap:10px; }
+  .admin-banner .btn{ background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.35); color:#fff; }
+  .admin-banner .btn:hover{ background: rgba(255,255,255,.28); }
+
+  /* ---------- Intro row ---------- */
+  .intro{ display:flex; align-items:flex-end; justify-content:space-between; gap:16px; flex-wrap:wrap; margin:22px 2px 14px; }
+  .intro h2{ font-size: clamp(22px,4vw,32px); color:var(--clr-text); }
+  .intro p{ margin:6px 0 0; color: var(--clr-text-light); font-size:14px; max-width:60ch; }
+
+  .swipe-hint{
+    display:none; align-items:center; gap:8px; color:var(--clr-text-light);
+    font-size:13px; font-weight:700; margin:0 2px 10px;
+  }
+
+  /* ---------- Round nav pills ---------- */
+  .round-nav{ display:flex; gap:8px; overflow-x:auto; padding:4px 2px 12px; -webkit-overflow-scrolling:touch; }
+  .round-nav .pill{
+    flex:0 0 auto; border:1px solid var(--clr-border); background:#fff; color:var(--clr-text-mid);
+    border-radius:999px; padding:8px 14px; font-weight:700; font-size:12.5px; white-space:nowrap;
+    box-shadow: var(--shadow-card); min-height:40px;
+  }
+  .round-nav .pill:hover{ background: var(--clr-blush-light); }
+
+  /* ---------- Bracket ---------- */
+  .bracket-scroll{
+    overflow-x:auto; overflow-y:hidden; padding: 8px 2px 28px;
+    -webkit-overflow-scrolling:touch;
+  }
+  .bracket{ display:flex; align-items:stretch; gap:44px; min-width:max-content; padding-right:8px; }
+  .round{ display:flex; flex-direction:column; justify-content:space-around; min-width:236px; flex:0 0 236px; }
+  .round-title{
+    text-align:center; margin-bottom:12px; position:sticky; top:0;
+  }
+  .round-title .rt-name{ font-family:'Baloo 2',cursive; font-weight:700; color: var(--clr-rose-dark); font-size:15px; }
+  .round-title .rt-sub{ font-size:11px; color:var(--clr-text-light); font-weight:700; text-transform:uppercase; letter-spacing:1px; }
+
+  .match{ position:relative; margin:10px 0; }
+  /* soft "net line" connectors */
+  .round:not(.round--last) .match::after{
+    content:''; position:absolute; left:100%; top:50%; width:44px; height:2px;
+    background: linear-gradient(90deg, var(--clr-border), rgba(240,216,216,.25));
+  }
+  .round:not(.round--first) .match::before{
+    content:''; position:absolute; right:100%; top:50%; width:44px; height:2px;
+    background: linear-gradient(90deg, rgba(240,216,216,.25), var(--clr-border));
+  }
+
+  .card{
+    background: var(--clr-card); border:1px solid var(--clr-border);
+    border-radius: var(--radius-md); box-shadow: var(--shadow-card);
+    overflow:hidden; transition: box-shadow .18s ease, transform .18s ease;
+  }
+  .match .card{ position:relative; }
+  .match-tag{
+    font-size:10.5px; font-weight:800; letter-spacing:.6px; text-transform:uppercase;
+    color: var(--clr-text-light); padding:7px 12px 0; display:flex; align-items:center; justify-content:space-between;
+  }
+  .bye-chip{
+    color: var(--clr-pickle-deep); background: rgba(182,217,8,.14);
+    border:1px solid rgba(182,217,8,.4); padding:2px 8px; border-radius:999px; font-size:10px;
+  }
+
+  .team-row{
+    width:100%; text-align:left; background:transparent; border:0;
+    display:flex; align-items:center; gap:10px; padding:11px 12px;
+    border-top:1px solid var(--clr-blush-light); min-height:52px;
+  }
+  .team-row:first-of-type{ border-top:0; }
+  .seed{
+    flex:0 0 auto; width:22px; height:22px; border-radius:8px;
+    background: var(--clr-blush-light); color: var(--clr-text-light);
+    font-family:'Baloo 2',cursive; font-weight:700; font-size:11px;
+    display:grid; place-items:center;
+  }
+  .team-main{ min-width:0; flex:1 1 auto; }
+  .team-name{ display:block; font-family:'Baloo 2',cursive; font-weight:600; font-size:14.5px; color:var(--clr-text); line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .team-players{ display:block; font-size:11.5px; color:var(--clr-text-light); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; min-height:13px; }
+  .team-check{ flex:0 0 auto; width:22px; height:22px; display:grid; place-items:center; }
+
+  .team-row.win{ background: linear-gradient(90deg, rgba(217,95,114,.12), rgba(217,95,114,.04)); }
+  .team-row.win .team-name{ color: var(--clr-rose-dark); }
+  .team-row.win .seed{ background: var(--clr-rose); color:#fff; }
+  .team-row.lose{ opacity:.5; }
+  .team-row.tbd .team-name{ color: var(--clr-text-light); font-style:italic; font-weight:500; }
+  .team-row.bye .team-name{ color: var(--clr-pickle-deep); font-style:italic; }
+
+  /* admin clickable */
+  .admin .team-row.pickable{ cursor:pointer; }
+  .admin .team-row.pickable:hover{ background: var(--clr-blush-light); }
+  .match-foot{ padding:8px 12px 11px; display:flex; gap:8px; align-items:center; justify-content:space-between; border-top:1px dashed var(--clr-border); }
+  .match-foot .hint{ font-size:11px; color:var(--clr-text-light); }
+  .link-undo{ background:none; border:0; color:var(--clr-rose-dark); font-weight:800; font-size:12px; text-decoration:underline; }
+
+  /* ---------- Champion ---------- */
+  .champ-round{ display:flex; flex-direction:column; justify-content:center; min-width:230px; }
+  .champ-card{
+    background: linear-gradient(160deg, #fff, var(--clr-blush-light));
+    border:2px solid var(--clr-blush-deep); border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-soft); padding:22px 18px; text-align:center;
+  }
+  .champ-card.won{
+    border-color: var(--clr-rose);
+    box-shadow: var(--shadow-hover), 0 0 0 5px rgba(182,217,8,.18);
+    animation: champPop .5s cubic-bezier(.2,.9,.3,1.3);
+  }
+  @keyframes champPop{ 0%{ transform:scale(.9); opacity:.4 } 60%{ transform:scale(1.04) } 100%{ transform:scale(1); opacity:1 } }
+  .champ-card .crown{ font-size:0; margin-bottom:8px; display:inline-block; }
+  .champ-card.won .crown{ animation: crownBob 2.2s ease-in-out infinite; transform-origin:bottom center; }
+  @keyframes crownBob{ 0%,100%{ transform:translateY(0) rotate(-3deg) } 50%{ transform:translateY(-5px) rotate(3deg) } }
+  .champ-label{ font-family:'Baloo 2',cursive; font-weight:800; color:var(--clr-rose-dark); text-transform:uppercase; letter-spacing:2px; font-size:12px; }
+  .champ-name{ font-family:'Baloo 2',cursive; font-weight:800; font-size:24px; color:var(--clr-text); margin-top:6px; }
+  .champ-players{ font-size:12.5px; color:var(--clr-text-light); margin-top:4px; }
+  .champ-empty{ color:var(--clr-text-light); font-style:italic; font-weight:500; }
+
+  /* ---------- Modal ---------- */
+  .scrim{
+    position:fixed; inset:0; z-index:100; background: rgba(90,40,40,.45);
+    backdrop-filter: blur(3px); display:grid; place-items:center; padding:18px;
+    animation: fade .2s ease;
+  }
+  @keyframes fade{ from{opacity:0} to{opacity:1} }
+  .modal{
+    width:100%; max-width:420px; background:#fff; border-radius: var(--radius-lg);
+    border:1px solid var(--clr-border); box-shadow: var(--shadow-hover);
+    padding:26px 24px; animation: pop .22s cubic-bezier(.2,.9,.3,1.2);
+  }
+  .modal.wide{ max-width:640px; max-height:86dvh; overflow:auto; }
+  @keyframes pop{ from{ transform: scale(.94); opacity:0 } to{ transform:scale(1); opacity:1 } }
+  .modal h3{ font-size:22px; color:var(--clr-rose-dark); display:flex; align-items:center; gap:10px; }
+  .modal p.sub{ color:var(--clr-text-light); font-size:13px; margin:6px 0 18px; }
+  .field{ margin-bottom:14px; }
+  .field label{ display:block; font-weight:700; font-size:12.5px; color:var(--clr-text-mid); margin-bottom:6px; }
+  .field input{
+    width:100%; padding:12px 14px; border-radius:var(--radius-sm);
+    border:1px solid var(--clr-border); background:var(--clr-warm-white);
+    font-family:inherit; font-size:15px; color:var(--clr-text); min-height:46px;
+  }
+  .field input:focus{ outline:none; border-color:var(--clr-rose); box-shadow:0 0 0 3px rgba(217,95,114,.15); }
+  .modal-err{ background:var(--clr-blush-light); color:var(--clr-rose-dark); border:1px solid var(--clr-blush-deep);
+    padding:10px 12px; border-radius:var(--radius-sm); font-size:13px; font-weight:700; margin-bottom:14px; }
+  .modal-actions{ display:flex; gap:10px; justify-content:flex-end; margin-top:8px; }
+
+  .teams-grid{ display:grid; gap:14px; }
+  .team-edit{ border:1px solid var(--clr-border); border-radius:var(--radius-md); padding:12px; background:var(--clr-warm-white); }
+  .team-edit .row2{ display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
+  .team-edit input{ width:100%; padding:9px 11px; border-radius:10px; border:1px solid var(--clr-border); font-family:inherit; font-size:13.5px; background:#fff; min-height:40px; }
+  .team-edit .lbl{ font-size:10.5px; font-weight:800; letter-spacing:.5px; text-transform:uppercase; color:var(--clr-text-light); }
+
+  /* ---------- Share / QR ---------- */
+  .qr-wrap{ display:flex; flex-direction:column; align-items:center; gap:16px; }
+  .qr-frame{ background:#fff; padding:14px; border:1px solid var(--clr-border); border-radius: var(--radius-md); box-shadow: var(--shadow-card); }
+  .qr-frame img{ display:block; width:210px; height:210px; image-rendering: pixelated; border-radius:8px; }
+  .qr-cap{ font-size:13px; color:var(--clr-text-light); text-align:center; }
+  .url-box{ display:flex; gap:8px; width:100%; }
+  .url-box input{
+    flex:1 1 auto; min-width:0; padding:11px 13px; border-radius:var(--radius-sm);
+    border:1px solid var(--clr-border); background:var(--clr-warm-white);
+    font-family:inherit; font-size:13.5px; color:var(--clr-text-mid); min-height:44px;
+  }
+  .copied-flash{ color:var(--clr-pickle-deep); font-weight:800; font-size:12.5px; text-align:center; min-height:16px; }
+
+  .source-note{ font-size:12px; color:var(--clr-text-light); margin-top:18px; text-align:center; }
+  .source-note code{ background:var(--clr-blush-light); padding:2px 6px; border-radius:6px; color:var(--clr-rose-dark); }
+
+  footer{ text-align:center; color:var(--clr-text-light); font-size:12.5px; padding:30px 0 10px; }
+
+  @media (max-width:720px){
+    .swipe-hint{ display:flex; }
+    .brand-mark{ width:46px; height:46px; }
+  }
+  @media (prefers-reduced-motion: reduce){
+    *{ animation:none !important; transition:none !important; }
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useMemo, useRef } = React;
+
+/* =========================================================================
+   SECURITY NOTE — PLEASE READ
+   -------------------------------------------------------------------------
+   The admin login below (admin / ilovepickles) is HARDCODED in client-side
+   JavaScript. Anyone who opens "View Source" can read it. This is NOT real
+   security. It is acceptable here only because this is a low-stakes school
+   charity event — the worst case is someone editing a pickleball bracket.
+   If you ever need real protection, switch to Firebase Authentication plus
+   Firestore Security Rules so the password never lives in the browser.
+   ========================================================================= */
+const ADMIN_USER = "admin";
+const ADMIN_PASS = "ilovepickles";
+
+/* =========================================================================
+   FIREBASE CONFIG  —  👉 PASTE YOUR CONFIG HERE 👈
+   -------------------------------------------------------------------------
+   1. Go to https://console.firebase.google.com  → create a project (free).
+   2. Build → Firestore Database → Create database (Start in test mode).
+   3. Project settings (gear icon) → "Your apps" → Web app (</>) → copy the
+      firebaseConfig values into the object below.
+   If you leave apiKey blank, the app AUTOMATICALLY falls back to localStorage
+   so it still runs locally (edits just won't sync between devices).
+   ========================================================================= */
+const firebaseConfig = {
+  apiKey: "AIzaSyCOgbuoGFVvcsGmiQyp2fX85xxt-042fBQ",
+  authDomain: "carebear-pickleball.firebaseapp.com",
+  projectId: "carebear-pickleball",
+  storageBucket: "carebear-pickleball.firebasestorage.app",
+  messagingSenderId: "528354349221",
+  appId: "1:528354349221:web:ccf3e80330488cc85f3d4c",
+  measurementId: "G-EVK9BE4Y5Z"
+};
+
+const FB_ENABLED = !!firebaseConfig.apiKey;
+let db = null;
+if (FB_ENABLED) {
+  try {
+    firebase.initializeApp(firebaseConfig);
+    db = firebase.firestore();
+    // Force long-polling for the realtime connection. Firestore's default streaming
+    // ("WebChannel") connection is silently blocked by many networks (school WiFi,
+    // proxies, some mobile carriers), which makes live updates stop syncing between
+    // devices. Long-polling works through those networks. The speed difference is
+    // negligible for a single small document like this bracket.
+    try { db.settings({ experimentalForceLongPolling: true }); } catch (e) { console.error("Firestore settings:", e); }
+    // NOTE: We intentionally do NOT enable Firestore offline persistence. It made the
+    // SDK prefer its local cache and stop delivering live server updates. Instant
+    // loading is handled by the lightweight localStorage mirror in `store` below,
+    // which does not interfere with the realtime server connection.
+  } catch (e) { console.error("Firebase init failed, using localStorage instead.", e); }
+}
+
+/* =========================================================================
+   SEED DATA  (editable — admins can rename teams/players after launch)
+   ========================================================================= */
+const SEED_TEAMS = [
+  { id:"t1",  name:"Squids",                players:["Christian Cannon","Sam Minteer"] },
+  { id:"t2",  name:"Two Peas In A Pickle",  players:["Megan Gao","Harper Thompson"] },
+  { id:"t3",  name:"Net Ninja",             players:["Philip Fordjour","Sophia Ennes"] },
+  { id:"t4",  name:"Sophomore Snipers",     players:["Pragnan Sadu","Rithvik Ramesh"] },
+  { id:"t5",  name:"Pickle Ticklers",       players:["Cannon","Bella"] },
+  { id:"t6",  name:"Fine Guys",             players:["Prabhat","Arnav Ambegaonkar"] },
+  { id:"t7",  name:"Smash-Bros",            players:["Janmey Narola","Ansh Tejani"] },
+  { id:"t8",  name:"2evas",                 players:["Abishek S","Rohan C"] },
+  { id:"t9",  name:"BAYS",                  players:["Akshaya","Sanjitha"] },
+  { id:"t10", name:"Paddle Pros",           players:["Vyshnavi D","Tanvi"] },
+  { id:"t11", name:"Maui Wowie",            players:["Madhav","Jude"] },
+  { id:"t12", name:"Bad Boys",              players:["Arush Prabu","Soham Banerjee"] },
+  { id:"t13", name:"Tickle Your Pickle",    players:["Siddharth Boinapalli","Suryan Saravanan"] },
+  { id:"t14", name:"Donda4L",               players:["Suhas Veeramaneni","Sunny Tupurani"] },
+  { id:"t15", name:"LBH",                   players:["Chandu Akula","Jatin Koganti"] },
+  { id:"t16", name:"Pickles",               players:["Fabi","Ricky"] },
+  { id:"t17", name:"Hot Shots",             players:["Dwija","Sritha"] },
+  { id:"t18", name:"Just Friends",          players:["Vyshnavi","Ronit"] },
+  { id:"t19", name:"My Pickle With Balls",  players:["Arjun","Ibraheem"] },
+  { id:"t20", name:"Pickle Monsters",       players:["Griffin","Kohen"] },
+  { id:"t21", name:"Bess's Cuties",         players:["Bess","Eric"] },
+  { id:"t22", name:"Free Eats",             players:["Shrish","Sunny Neelee"] },
+  { id:"t23", name:"Team 67",               players:["Josh","Jake Conoley"] },
+  { id:"t24", name:"DP Jr #1 Fans",         players:["Arnav","Vihaan"] },
+  { id:"t25", name:"Hammer and Slammer",    players:["Thrinay","Rithik"] },
+  { id:"t26", name:"Strawhats",             players:["Vyom","Malik"] },
+  { id:"t27", name:"Buckeyes",              players:["Shaan","Arush P"] },
+  { id:"t28", name:"Chicken Chunks",        players:["Ezio","Porter"] },
+  { id:"t29", name:"TBD",                   players:["Anshul","Rithvik"] },
+  { id:"t30", name:"TBD",                   players:["Gautum","Dylan"] },
+];
+
+// Round of 30 — 15 first-round pairings [teamA, teamB]
+const SEED_R1 = [
+  ["t4","t23"],  ["t29","t20"], ["t5","t19"],  ["t6","t13"],
+  ["t7","t22"],  ["t8","t9"],   ["t10","t18"], ["t12","t15"],
+  ["t14","t1"],  ["t16","t27"], ["t26","t28"], ["t24","t30"],
+  ["t17","t25"], ["t2","t3"],   // indices 12 & 13 → meet in Round 2
+  ["t11","t21"]  // Maui Wowie last — Jude's game
+];
+
+const TITLE = "Carebear Baskets Charity Pickleball Tournament";
+
+function defaultData(){
+  return { title: TITLE, teams: SEED_TEAMS.map(t=>({ ...t, players:[...t.players] })), winners:{} };
+}
+
+// Guarantee a well-formed bracket object even if the stored document is partial or
+// corrupted (e.g. a bad write that dropped the teams). Prevents the whole app from
+// crashing on malformed data — it just falls back to the seed values.
+function normalize(d){
+  const base = defaultData();
+  if (!d || typeof d !== "object") return base;
+  return {
+    title: (typeof d.title === "string" && d.title) ? d.title : base.title,
+    teams: (Array.isArray(d.teams) && d.teams.length) ? d.teams : base.teams,
+    winners: (d.winners && typeof d.winners === "object" && !Array.isArray(d.winners)) ? d.winners : {}
+  };
+}
+
+/* =========================================================================
+   BRACKET STRUCTURE (derived from code, not stored)
+   Rounds reduce by half each time; an odd round produces one structural BYE.
+   28 → 14 → 7 → 4 → 2 → 1
+   ========================================================================= */
+function roundName(idx, total, entering){
+  const fromEnd = total - 1 - idx;
+  if (fromEnd === 0) return "Final";
+  if (fromEnd === 1) return "Semifinals";
+  if (fromEnd === 2) return "Quarterfinals";
+  return "Round of " + entering;
+}
+
+function buildStructure(){
+  const rounds = [];
+  rounds.push({
+    index:0,
+    matches: SEED_R1.map((pair,i)=>({ id:`r0m${i}`, round:0, index:i, teamA:pair[0], teamB:pair[1], srcA:null, srcB:null }))
+  });
+  let prev = rounds[0];
+  while (prev.matches.length > 1){
+    const ri = rounds.length;
+    const cnt = Math.ceil(prev.matches.length / 2);
+    const matches = [];
+    for (let i=0;i<cnt;i++){
+      const a = prev.matches[2*i], b = prev.matches[2*i+1];
+      matches.push({ id:`r${ri}m${i}`, round:ri, index:i, teamA:null, teamB:null, srcA:a?a.id:null, srcB:b?b.id:null });
+    }
+    rounds.push({ index:ri, matches });
+    prev = rounds[ri];
+  }
+  const total = rounds.length;
+  rounds.forEach((r,idx)=>{
+    const entering = idx === 0 ? 28 : rounds[idx-1].matches.length;
+    r.name = roundName(idx, total, entering);
+    r.entering = entering;
+  });
+  return rounds;
+}
+const STRUCTURE = buildStructure();
+const ALL_MATCHES = STRUCTURE.flatMap(r=>r.matches);
+const MATCH_BY_ID = Object.fromEntries(ALL_MATCHES.map(m=>[m.id, m]));
+const FINAL_ID = STRUCTURE[STRUCTURE.length-1].matches[0].id;
+
+/* Resolve every match: which team sits in slot A / slot B, and who won. */
+function computeBracket(winners){
+  const slots = {};      // matchId -> { A:teamId|null, B:teamId|null }
+  const resolved = {};   // matchId -> winning teamId|null
+  const visiting = {};
+
+  function teamInSlot(m, slot){
+    if (m.round === 0) return slot === "A" ? m.teamA : m.teamB;
+    const src = slot === "A" ? m.srcA : m.srcB;
+    return src ? resolve(src) : null;
+  }
+  function resolve(matchId){
+    if (matchId in resolved) return resolved[matchId];
+    if (visiting[matchId]) return null;
+    visiting[matchId] = true;
+    const m = MATCH_BY_ID[matchId];
+    const A = teamInSlot(m, "A");
+    const B = teamInSlot(m, "B");
+    slots[matchId] = { A, B };
+    let w = null;
+    const stored = winners[matchId];
+    if (stored && (stored === A || stored === B)) w = stored;            // admin-picked (or ad-hoc bye)
+    else if (A && !B) w = A;                                              // auto-advance: only one team (any round)
+    else if (B && !A) w = B;
+    resolved[matchId] = w;
+    return w;
+  }
+  ALL_MATCHES.forEach(m=>resolve(m.id));
+  return { slots, resolved, champion: resolved[FINAL_ID] };
+}
+
+/* Remove downstream winners that no longer point at a team actually present. */
+function prune(winners){
+  const next = { ...winners };
+  let changed = true;
+  while (changed){
+    changed = false;
+    const { slots } = computeBracket(next);
+    for (const m of ALL_MATCHES){
+      const w = next[m.id];
+      if (w == null) continue;
+      const s = slots[m.id] || {};
+      if (w !== s.A && w !== s.B){ delete next[m.id]; changed = true; }
+    }
+  }
+  return next;
+}
+
+/* =========================================================================
+   STORE — Firestore when configured, otherwise localStorage (auto fallback)
+   ========================================================================= */
+const LS_KEY = "carebear_bracket_v1";
+const COL = "tournament", DOC = "bracket";
+
+const store = {
+  // Last-known bracket, kept in localStorage so the app can render instantly on load
+  // (no "Loading…" wait) before the live cloud data arrives.
+  cached(){
+    try { const raw = localStorage.getItem(LS_KEY); return raw ? JSON.parse(raw) : null; }
+    catch(e){ return null; }
+  },
+  subscribe(cb){
+    if (FB_ENABLED && db){
+      const ref = db.collection(COL).doc(DOC);
+      // includeMetadataChanges lets us know when we're connected to the server
+      // (live) versus only reading from the local cache (offline).
+      return ref.onSnapshot({ includeMetadataChanges: true }, snap=>{
+        const raw = snap.exists ? snap.data() : null;
+        const d = normalize(raw);
+        // Self-heal: if the server document is missing/partial (e.g. a bad write dropped
+        // the teams), write the full normalized bracket back so every device recovers.
+        const broken = !raw || !Array.isArray(raw.teams) || raw.teams.length === 0;
+        if (!snap.metadata.fromCache && broken) ref.set(d).catch(()=>{});
+        try { localStorage.setItem(LS_KEY, JSON.stringify(d)); } catch(e){}  // mirror for instant next load
+        cb(d, { online: !snap.metadata.fromCache });
+      }, err=>console.error("Firestore listen error:", err));
+    }
+    // localStorage fallback (syncs across tabs on the same device via storage events)
+    const read = ()=>{
+      const raw = localStorage.getItem(LS_KEY);
+      if (raw){ try { cb(normalize(JSON.parse(raw)), { online: true }); return; } catch(e){} }
+      const d = defaultData(); localStorage.setItem(LS_KEY, JSON.stringify(d)); cb(d, { online: true });
+    };
+    read();
+    const handler = e=>{ if (e.key === LS_KEY) read(); };
+    window.addEventListener("storage", handler);
+    return ()=>window.removeEventListener("storage", handler);
+  },
+  save(data){
+    if (FB_ENABLED && db){ db.collection(COL).doc(DOC).set(data).catch(e=>console.error("Save failed:", e)); }
+    else {
+      localStorage.setItem(LS_KEY, JSON.stringify(data));
+      window.dispatchEvent(new StorageEvent("storage", { key: LS_KEY }));
+    }
+  }
+};
+
+/* =========================================================================
+   CHAMPION CONFETTI 🎉  (fires when the Final is decided, for everyone watching)
+   ========================================================================= */
+const CB_CONFETTI_COLORS = ["#d95f72", "#f7c5c5", "#b6d908", "#f0a8a8", "#bf4a5d", "#fde8e8"];
+function fireConfetti(){
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (typeof window.confetti !== "function") return;
+  const colors = CB_CONFETTI_COLORS;
+  // big opening burst from the center
+  window.confetti({ particleCount: 150, spread: 100, startVelocity: 45, origin: { y: 0.4 }, colors });
+  // steady side cannons for ~1.4s
+  const end = Date.now() + 1400;
+  (function frame(){
+    window.confetti({ particleCount: 4, angle: 60,  spread: 70, origin: { x: 0 }, colors });
+    window.confetti({ particleCount: 4, angle: 120, spread: 70, origin: { x: 1 }, colors });
+    if (Date.now() < end) requestAnimationFrame(frame);
+  })();
+}
+
+/* =========================================================================
+   SVG ICONS
+   ========================================================================= */
+const Pickleball = ({size=22}) => (
+  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
+    <circle cx="16" cy="16" r="13" fill="var(--clr-pickle)" stroke="var(--clr-pickle-deep)" strokeWidth="1.5"/>
+    <g fill="var(--clr-pickle-deep)" opacity=".55">
+      <circle cx="12" cy="10" r="1.6"/><circle cx="20" cy="11" r="1.6"/>
+      <circle cx="16" cy="16" r="1.6"/><circle cx="10" cy="18" r="1.6"/>
+      <circle cx="22" cy="19" r="1.6"/><circle cx="15" cy="23" r="1.6"/>
+    </g>
+  </svg>
+);
+const Paddle = ({size=22}) => (
+  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
+    <ellipse cx="15" cy="12" rx="9" ry="10.5" fill="var(--clr-rose)" stroke="var(--clr-rose-dark)" strokeWidth="1.5"/>
+    <rect x="13" y="20" width="4" height="9" rx="2" fill="var(--clr-rose-dark)" transform="rotate(-18 15 24)"/>
+  </svg>
+);
+const Check = ({size=16}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="12" cy="12" r="11" fill="var(--clr-pickle)"/>
+    <path d="M7 12.5l3.2 3.3L17 8.8" fill="none" stroke="#3a4d00" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"/>
+  </svg>
+);
+const ShareIcon = ({size=16}) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true"
+    stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
+    <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>
+  </svg>
+);
+const Crown = ({size=40}) => (
+  <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+    <path d="M6 36l-3-18 11 7 10-14 10 14 11-7-3 18z" fill="var(--clr-pickle)" stroke="var(--clr-pickle-deep)" strokeWidth="1.6" strokeLinejoin="round"/>
+    <rect x="6" y="36" width="36" height="5" rx="2.5" fill="var(--clr-rose)"/>
+  </svg>
+);
+
+/* =========================================================================
+   COMPONENTS
+   ========================================================================= */
+function TeamRow({ team, slotState, isWinner, isLoser, seed, pickable, onPick }){
+  // slotState: "team" | "tbd" | "bye"
+  let className = "team-row";
+  if (slotState === "tbd") className += " tbd";
+  if (slotState === "bye") className += " bye";
+  if (isWinner) className += " win";
+  if (isLoser) className += " lose";
+  if (pickable) className += " pickable";
+
+  const label = slotState === "team" ? team.name : (slotState === "bye" ? "Bye" : "TBD");
+  const players = slotState === "team" ? team.players.filter(Boolean).join(" · ") : " ";
+
+  const Tag = pickable ? "button" : "div";
+  return (
+    <Tag
+      className={className}
+      onClick={pickable ? onPick : undefined}
+      aria-pressed={pickable ? isWinner : undefined}
+      aria-label={pickable ? `Set ${label} as winner` : undefined}
+    >
+      <span className="seed">{seed || "·"}</span>
+      <span className="team-main">
+        <span className="team-name">{label}</span>
+        <span className="team-players">{players}</span>
+      </span>
+      <span className="team-check">{isWinner && <Check />}</span>
+    </Tag>
+  );
+}
+
+function MatchCard({ match, slots, resolved, teamMap, admin, onPick, label }){
+  const s = slots[match.id] || { A:null, B:null };
+  const winner = resolved[match.id];
+
+  const hasSourceA = match.round === 0 ? !!match.teamA : !!match.srcA;
+  const hasSourceB = match.round === 0 ? !!match.teamB : !!match.srcB;
+  const isStructuralBye = !hasSourceA || !hasSourceB;
+  const stateFor = (slotId, srcExists) => slotId ? "team" : (!srcExists ? "bye" : "tbd");
+
+  const stateA = stateFor(s.A, hasSourceA);
+  const stateB = stateFor(s.B, hasSourceB);
+
+  const decided = !!winner;
+  const seedOf = id => { const i = SEED_TEAMS.findIndex(t=>t.id===id); return i>=0 ? i+1 : ""; };
+
+  const rowProps = (slotId, state) => ({
+    team: slotId ? (teamMap[slotId] || { name:"Unknown team", players:[] }) : { name:"", players:[] },
+    slotState: state,
+    seed: slotId ? seedOf(slotId) : "",
+    isWinner: !!slotId && winner === slotId,
+    isLoser: decided && !!slotId && winner !== slotId,
+    pickable: admin && state === "team",
+    onPick: () => onPick(match.id, slotId),
+  });
+
+  return (
+    <div className="match">
+      <div className="card">
+        <div className="match-tag">
+          <span>{label}</span>
+          {isStructuralBye && <span className="bye-chip">Bye round</span>}
+        </div>
+        <TeamRow {...rowProps(s.A, stateA)} />
+        <TeamRow {...rowProps(s.B, stateB)} />
+        {admin && (
+          <div className="match-foot">
+            <span className="hint">
+              {decided ? "Winner set" : (stateA==="team" || stateB==="team" ? "Tap a team to advance" : "Waiting on earlier match")}
+            </span>
+            {decided && <button className="link-undo" onClick={()=>onPick(match.id, null)}>Undo</button>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ChampionCard({ champion, teamMap }){
+  const t = champion ? teamMap[champion] : null;
+  return (
+    <div className="champ-round">
+      <div className="round-title">
+        <div className="rt-name">Champion</div>
+        <div className="rt-sub">🏆</div>
+      </div>
+      <div className={"champ-card" + (t ? " won" : "")}>
+        <div className="crown"><Crown /></div>
+        <div className="champ-label">Tournament Champion</div>
+        {t ? (
+          <>
+            <div className="champ-name">{t.name}</div>
+            <div className="champ-players">{t.players.filter(Boolean).join(" · ")}</div>
+          </>
+        ) : (
+          <div className="champ-name champ-empty">To be crowned</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function LoginModal({ onClose, onLogin }){
+  const [user, setUser] = useState("");
+  const [pass, setPass] = useState("");
+  const [err, setErr] = useState("");
+  const submit = e => {
+    e.preventDefault();
+    if (user.trim() === ADMIN_USER && pass === ADMIN_PASS){ onLogin(); }
+    else setErr("Incorrect username or password.");
+  };
+  return (
+    <div className="scrim" onClick={onClose}>
+      <form className="modal" onClick={e=>e.stopPropagation()} onSubmit={submit}>
+        <h3><Paddle size={24}/> Admin login</h3>
+        <p className="sub">Sign in to update results. Viewers don't need an account.</p>
+        {err && <div className="modal-err" role="alert">{err}</div>}
+        <div className="field">
+          <label htmlFor="u">Username</label>
+          <input id="u" autoComplete="username" value={user} onChange={e=>{setUser(e.target.value);setErr("");}} autoFocus />
+        </div>
+        <div className="field">
+          <label htmlFor="p">Password</label>
+          <input id="p" type="password" autoComplete="current-password" value={pass} onChange={e=>{setPass(e.target.value);setErr("");}} />
+        </div>
+        <div className="modal-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn btn-primary">Log in</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function EditTeamsModal({ teams, onClose, onSave }){
+  const [draft, setDraft] = useState(()=>teams.map(t=>({ ...t, players:[...t.players] })));
+  const setName = (i,v) => setDraft(d=>d.map((t,k)=>k===i?{...t,name:v}:t));
+  const setPlayer = (i,pi,v) => setDraft(d=>d.map((t,k)=>k===i?{...t,players:t.players.map((p,j)=>j===pi?v:p)}:t));
+  return (
+    <div className="scrim" onClick={onClose}>
+      <div className="modal wide" onClick={e=>e.stopPropagation()}>
+        <h3><Pickleball size={22}/> Edit teams & players</h3>
+        <p className="sub">Fix any messy signup names here. Changes appear live for everyone.</p>
+        <div className="teams-grid">
+          {draft.map((t,i)=>(
+            <div className="team-edit" key={t.id}>
+              <div className="lbl">Team {i+1}</div>
+              <input value={t.name} onChange={e=>setName(i,e.target.value)} aria-label={`Team ${i+1} name`} />
+              <div className="row2">
+                <input value={t.players[0]||""} onChange={e=>setPlayer(i,0,e.target.value)} aria-label={`Team ${i+1} player 1`} placeholder="Player 1" />
+                <input value={t.players[1]||""} onChange={e=>setPlayer(i,1,e.target.value)} aria-label={`Team ${i+1} player 2`} placeholder="Player 2" />
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="modal-actions" style={{marginTop:18}}>
+          <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" onClick={()=>onSave(draft)}>Save changes</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ShareModal({ onClose }){
+  const url = window.location.href;
+  const [copied, setCopied] = useState(false);
+  const qrSrc = useMemo(()=>{
+    try {
+      const qr = window.qrcode(0, "M");
+      qr.addData(url);
+      qr.make();
+      return qr.createDataURL(6, 12);
+    } catch (e){ return null; }
+  }, [url]);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(url); }
+    catch (e){ /* clipboard may be blocked; the input is still selectable */ }
+    setCopied(true); setTimeout(()=>setCopied(false), 1800);
+  };
+  return (
+    <div className="scrim" onClick={onClose}>
+      <div className="modal" onClick={e=>e.stopPropagation()}>
+        <h3><ShareIcon size={22}/> Share the bracket</h3>
+        <p className="sub">Spectators can scan this code to follow every match live on their phones.</p>
+        <div className="qr-wrap">
+          {qrSrc
+            ? <div className="qr-frame"><img src={qrSrc} alt="QR code linking to the live bracket" /></div>
+            : <p className="qr-cap">QR code unavailable — copy the link below instead.</p>}
+          <div className="url-box">
+            <input readOnly value={url} aria-label="Bracket link" onFocus={e=>e.target.select()} />
+            <button className="btn btn-primary" onClick={copy}>Copy</button>
+          </div>
+          <div className="copied-flash">{copied ? "Link copied!" : ""}</div>
+        </div>
+        <div className="modal-actions">
+          <button className="btn btn-ghost" onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function App(){
+  // Start from the cached bracket (or seed) so there's no loading screen; the live
+  // Firestore listener updates this within a moment.
+  const [data, setData] = useState(()=> normalize(store.cached() || defaultData()));
+  const [isAdmin, setIsAdmin] = useState(()=>sessionStorage.getItem("cb_admin") === "1");
+  const [showLogin, setShowLogin] = useState(false);
+  const [showTeams, setShowTeams] = useState(false);
+  const [showShare, setShowShare] = useState(false);
+  const [online, setOnline] = useState(true);   // connected to the live cloud?
+  const roundRefs = useRef([]);
+
+  useEffect(()=> store.subscribe((d, meta)=>{
+    setData(d);
+    if (meta && typeof meta.online === "boolean") setOnline(meta.online);
+  }), []);
+
+  const teamMap = useMemo(()=>{
+    const m = {};
+    SEED_TEAMS.forEach(t=>{ m[t.id] = t; });                       // base: every seed team always present
+    (data?.teams || []).forEach(t=>{ if (t && t.id) m[t.id] = t; }); // admin edits override
+    return m;
+  }, [data]);
+
+  const { slots, resolved, champion } = useMemo(
+    ()=> computeBracket(data?.winners || {}),
+    [data]
+  );
+
+  // Celebrate when a champion is crowned (fires live for every viewer).
+  const prevChamp = useRef(undefined);
+  useEffect(()=>{
+    if (prevChamp.current === undefined){ prevChamp.current = champion || null; return; } // skip initial load
+    if (champion && champion !== prevChamp.current) fireConfetti();
+    prevChamp.current = champion || null;
+  }, [champion]);
+
+  if (!data) return <div className="wrap" style={{paddingTop:80, textAlign:"center", color:"var(--clr-text-light)"}}>Loading bracket…</div>;
+
+  const setWinner = (matchId, teamId) => {
+    const current = data.winners[matchId];
+    if (teamId && teamId === current) return;   // already the winner — no-op (tapping twice won't undo; use the Undo button)
+    const next = { ...data.winners };
+    if (!teamId) delete next[matchId];           // explicit undo (Undo button passes null)
+    else next[matchId] = teamId;
+    const cleaned = prune(next);
+    const updated = { ...data, winners: cleaned };
+    setData(updated);            // optimistic
+    store.save(updated);
+  };
+
+  const saveTeams = teams => {
+    const updated = { ...data, teams };
+    setData(updated); store.save(updated); setShowTeams(false);
+  };
+
+  const login = () => { setIsAdmin(true); sessionStorage.setItem("cb_admin","1"); setShowLogin(false); };
+  const logout = () => { setIsAdmin(false); sessionStorage.removeItem("cb_admin"); };
+
+  const resetBracket = () => {
+    if (!window.confirm("Clear ALL results and start the bracket over? This cannot be undone.")) return;
+    const updated = { ...data, winners:{} };
+    setData(updated); store.save(updated);
+  };
+
+  const scrollToRound = i => {
+    const el = roundRefs.current[i];
+    if (el) el.scrollIntoView({ behavior:"smooth", inline:"start", block:"nearest" });
+  };
+
+  return (
+    <div className={isAdmin ? "admin" : ""}>
+      <header className="topbar">
+        <div className="topbar-inner">
+          <div className="brand">
+            <div className="brand-mark"><Paddle size={28}/></div>
+            <div className="brand-text">
+              <h1>Carebear Baskets</h1>
+              <div className="tag">Charity Pickleball Tournament</div>
+            </div>
+          </div>
+          <div className="spacer" />
+          <span className={"live" + (online ? "" : " live--off")} title={online ? "Connected — updates sync live across devices" : "Offline — not syncing. Check your internet connection."}>
+            <span className="dot" />{online ? "Live" : "Offline"}
+          </span>
+          <button className="btn btn-ghost" onClick={()=>setShowShare(true)}><ShareIcon size={15}/> Share</button>
+          <a className="btn btn-ghost" href="https://carebearbaskets.netlify.app/" target="_blank" rel="noopener">Main site ↗</a>
+          {isAdmin
+            ? <button className="btn" onClick={logout}>Log out</button>
+            : <button className="btn btn-primary" onClick={()=>setShowLogin(true)}>Admin login</button>}
+        </div>
+      </header>
+
+      <div className="wrap">
+        {isAdmin && (
+          <div className="admin-banner">
+            <span className="ab-text"><Paddle size={20}/> You are in Admin mode</span>
+            <div className="spacer" />
+            <button className="btn btn-sm" onClick={()=>setShowTeams(true)}>Edit teams</button>
+            <button className="btn btn-sm" onClick={resetBracket}>Reset bracket</button>
+            <button className="btn btn-sm" onClick={logout}>Log out</button>
+          </div>
+        )}
+
+        <div className="intro">
+          <div>
+            <h2>Tournament Bracket</h2>
+            <p>{isAdmin
+              ? "Tap a team in any match to advance it. Re-tap to undo. Bye rounds advance automatically and are labelled."
+              : "Follow every match live. Winners advance automatically. No need to refresh."}</p>
+          </div>
+        </div>
+
+        <div className="round-nav" role="tablist" aria-label="Jump to round">
+          {STRUCTURE.map((r,i)=>(
+            <button key={r.index} className="pill" onClick={()=>scrollToRound(i)}>{r.name}</button>
+          ))}
+          <button className="pill" onClick={()=>scrollToRound(STRUCTURE.length)}>Champion</button>
+        </div>
+
+        <div className="swipe-hint">Swipe to see later rounds →</div>
+
+        <div className="bracket-scroll">
+          <div className="bracket">
+            {STRUCTURE.map((round,ri)=>(
+              <div
+                key={round.index}
+                className={"round" + (ri===0?" round--first":"") + (ri===STRUCTURE.length-1?" round--last":"")}
+                ref={el=>roundRefs.current[ri]=el}
+              >
+                <div className="round-title">
+                  <div className="rt-name">{round.name}</div>
+                  <div className="rt-sub">{round.matches.length} {round.matches.length===1?"match":"matches"}</div>
+                </div>
+                {round.matches.map((m,mi)=>(
+                  <MatchCard
+                    key={m.id}
+                    match={m}
+                    slots={slots}
+                    resolved={resolved}
+                    teamMap={teamMap}
+                    admin={isAdmin}
+                    onPick={setWinner}
+                    label={`${round.name.startsWith("Round")?"Match":round.name} ${round.matches.length>1?mi+1:""}`.trim()}
+                  />
+                ))}
+              </div>
+            ))}
+            <div ref={el=>roundRefs.current[STRUCTURE.length]=el}>
+              <ChampionCard champion={champion} teamMap={teamMap} />
+            </div>
+          </div>
+        </div>
+
+        {!FB_ENABLED && (
+          <div className="source-note">
+            💾 Running in local demo mode (no Firebase config). Add your config in <code>index.html</code> to sync across devices.
+          </div>
+        )}
+
+        <footer>
+          Made with 💗 for Carebear Baskets · <a href="https://carebearbaskets.netlify.app/" target="_blank" rel="noopener">carebearbaskets.netlify.app</a>
+        </footer>
+      </div>
+
+      {showLogin && <LoginModal onClose={()=>setShowLogin(false)} onLogin={login} />}
+      {showTeams && <EditTeamsModal teams={data.teams} onClose={()=>setShowTeams(false)} onSave={saveTeams} />}
+      {showShare && <ShareModal onClose={()=>setShowShare(false)} />}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>

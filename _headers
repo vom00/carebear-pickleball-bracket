@@ -1,0 +1,6 @@
+# Netlify headers file.
+# Tell browsers to always re-check for the latest version of the page instead of
+# serving a stale cached copy. This makes redeploys (and live-sync updates) show up
+# right away on every device.
+/*
+  Cache-Control: public, max-age=0, must-revalidate
