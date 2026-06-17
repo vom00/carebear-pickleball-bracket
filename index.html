@@ -12,9 +12,11 @@
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@400;500;600;700;800&family=Lato:wght@300;400;700&display=swap" rel="stylesheet" />
 
 <!-- React (UMD) + Babel so this works as a static file with NO build step -->
-<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<!-- Babel pinned to 7.x ON PURPOSE: Babel 8's in-browser transformer broke JSX
+     compilation here (blank screen). Do NOT change this to an unpinned URL. -->
+<script src="https://unpkg.com/@babel/standalone@7.26.4/babel.min.js"></script>
 
 <!-- Firebase (compat build = simple global `firebase` object, no bundler needed).
      If you don't paste a config below, the app automatically falls back to localStorage. -->
